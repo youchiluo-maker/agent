@@ -132,7 +132,9 @@ DEEPSEEK_MODEL=deepseek-ai/DeepSeek-V4-Pro
 ## 运行测试
 
 ```powershell
-python -m pytest -q -p no:faulthandler -p no:cacheprovider tests sample_repo
+python -m pytest -q -p no:faulthandler -p no:cacheprovider `
+  --basetemp .pytest_cache/release `
+  tests sample_repo
 ```
 
 ## 可重复评测
