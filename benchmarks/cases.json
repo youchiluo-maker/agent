@@ -1,0 +1,102 @@
+[
+  {
+    "case_id": "calculator_add_subtracts",
+    "issue": "add(2, 3) returns -1 instead of 5. Locate the arithmetic bug and explain how to verify it.",
+    "path": "calculator.py",
+    "old_text": "return a + b",
+    "new_text": "return a - b",
+    "expected_files": ["calculator.py"],
+    "expected_symbols": ["add"],
+    "root_cause_term_groups": [["add"], ["a - b", "减法", "subtract"]]
+  },
+  {
+    "case_id": "calculator_multiply_adds",
+    "issue": "multiply(2, 3) returns 5 instead of 6. Locate the operator bug and explain how to verify it.",
+    "path": "calculator.py",
+    "old_text": "return a * b",
+    "new_text": "return a + b",
+    "expected_files": ["calculator.py"],
+    "expected_symbols": ["multiply"],
+    "root_cause_term_groups": [["multiply"], ["a + b", "加法", "addition"]]
+  },
+  {
+    "case_id": "payment_releases_stock",
+    "issue": "支付成功后库存没有扣减，请定位 complete_payment 中的 inventory commit 问题并说明验证方式。",
+    "path": "order_system.py",
+    "old_text": "self.inventory.commit(order.order_id, order.lines)",
+    "new_text": "self.inventory.release(order.lines)",
+    "expected_files": ["order_system.py"],
+    "expected_symbols": ["OrderService.complete_payment"],
+    "root_cause_term_groups": [["complete_payment"], ["release"], ["commit"]]
+  },
+  {
+    "case_id": "payment_skips_reservation",
+    "issue": "订单开始支付后 available inventory 没有减少，请定位 start_payment 的 reserve 逻辑。",
+    "path": "order_system.py",
+    "old_text": "self.inventory.reserve(order.order_id, order.lines)",
+    "new_text": "self.inventory.release(order.lines)",
+    "expected_files": ["order_system.py"],
+    "expected_symbols": ["OrderService.start_payment"],
+    "root_cause_term_groups": [["start_payment"], ["release"], ["reserve"]]
+  },
+  {
+    "case_id": "vip_discount_rate_halved",
+    "issue": "VIP customer receives a 5 percent discount instead of 10 percent. Locate the PricingPolicy.discount bug.",
+    "path": "order_system.py",
+    "old_text": "subtotal * Decimal(\"0.10\")",
+    "new_text": "subtotal * Decimal(\"0.05\")",
+    "expected_files": ["order_system.py"],
+    "expected_symbols": ["PricingPolicy.discount"],
+    "root_cause_term_groups": [["discount"], ["0.05", "5 percent", "5%"], ["0.10", "10 percent", "10%"]]
+  },
+  {
+    "case_id": "free_shipping_condition_reversed",
+    "issue": "Orders above the free shipping threshold are still charged shipping. Locate the PricingPolicy.shipping_fee condition bug.",
+    "path": "order_system.py",
+    "old_text": "if subtotal >= self.free_shipping_threshold:",
+    "new_text": "if subtotal <= self.free_shipping_threshold:",
+    "expected_files": ["order_system.py"],
+    "expected_symbols": ["PricingPolicy.shipping_fee"],
+    "root_cause_term_groups": [["shipping_fee"], ["<=", "reversed", "反向"], [">=", "threshold", "阈值"]]
+  },
+  {
+    "case_id": "order_total_ignores_discount",
+    "issue": "The final order total does not subtract the VIP discount. Locate the PricingPolicy.total calculation bug.",
+    "path": "order_system.py",
+    "old_text": "return self.money(subtotal - discount + shipping)",
+    "new_text": "return self.money(subtotal + shipping)",
+    "expected_files": ["order_system.py"],
+    "expected_symbols": ["PricingPolicy.total"],
+    "root_cause_term_groups": [["total"], ["discount"], ["subtract", "扣除", "减去", "- discount"]]
+  },
+  {
+    "case_id": "successful_payment_rejected",
+    "issue": "A succeeded payment is rejected with payment has not succeeded. Locate the complete_payment status guard bug.",
+    "path": "order_system.py",
+    "old_text": "if payment.status != PaymentStatus.SUCCEEDED:",
+    "new_text": "if payment.status == PaymentStatus.SUCCEEDED:",
+    "expected_files": ["order_system.py"],
+    "expected_symbols": ["OrderService.complete_payment"],
+    "root_cause_term_groups": [["complete_payment"], ["succeeded"], ["==", "condition", "条件"]]
+  },
+  {
+    "case_id": "cancel_doubles_reservation",
+    "issue": "Cancelling a pending order leaves inventory reserved. Locate the cancel_order reservation handling bug.",
+    "path": "order_system.py",
+    "old_text": "if order.status == OrderStatus.PENDING_PAYMENT:\n            self.inventory.release(order.lines)",
+    "new_text": "if order.status == OrderStatus.PENDING_PAYMENT:\n            self.inventory.reserve(order.order_id, order.lines)",
+    "expected_files": ["order_system.py"],
+    "expected_symbols": ["OrderService.cancel_order"],
+    "root_cause_term_groups": [["cancel_order"], ["reserve"], ["release"]]
+  },
+  {
+    "case_id": "inventory_commit_increases_stock",
+    "issue": "Committing reserved inventory increases product stock instead of decreasing it. Locate the InventoryService.commit update_stock bug.",
+    "path": "order_system.py",
+    "old_text": "product.stock - line.quantity",
+    "new_text": "product.stock + line.quantity",
+    "expected_files": ["order_system.py"],
+    "expected_symbols": ["InventoryService.commit"],
+    "root_cause_term_groups": [["commit"], ["update_stock"], ["+", "increase", "增加"], ["-", "decrease", "扣减"]]
+  }
+]

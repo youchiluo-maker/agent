@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+benchmark_results/benchmark-*
+.streamlit/secrets.toml
+.idea/
+*.pyc
+*.log
+.coverage
+htmlcov/
+build/
+dist/
+.DS_Store
+Thumbs.db
