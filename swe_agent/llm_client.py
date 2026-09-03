@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+import time
 
 from openai import OpenAI
 
@@ -20,10 +21,12 @@ class DeepSeekClient:
                 "未找到 API Key。请在项目根目录的 .env 中设置 DEEPSEEK_API_KEY。"
             )
         self._default_model = settings.default_model
+        self._timeout = settings.request_timeout_seconds
+        self._max_attempts = settings.max_attempts
         self._client = OpenAI(
             api_key=settings.api_key,
             base_url=settings.base_url,
-            timeout=120.0,
+            timeout=self._timeout,
             max_retries=0,
         )
 
@@ -33,14 +36,24 @@ class DeepSeekClient:
         model: str | None = None,
         max_tokens: int = 1200,
     ) -> str:
-        try:
-            response = self._client.chat.completions.create(
-                model=model or self._default_model,
-                messages=list(messages),
-                max_tokens=max_tokens,
-            )
-        except Exception as exc:  # SDK providers expose different exception types.
-            raise LLMClientError(f"模型调用失败：{exc}") from exc
+        request_messages = list(messages)
+        last_error: Exception | None = None
+        for attempt in range(1, self._max_attempts + 1):
+            try:
+                response = self._client.chat.completions.create(
+                    model=model or self._default_model,
+                    messages=request_messages,
+                    max_tokens=max_tokens,
+                )
+                break
+            except Exception as exc:  # SDK providers expose different exception types.
+                last_error = exc
+                if attempt < self._max_attempts:
+                    time.sleep(0.5 * attempt)
+        else:
+            raise LLMClientError(
+                f"模型调用失败（已尝试 {self._max_attempts} 次）：{last_error}"
+            ) from last_error
 
         if not response.choices or not response.choices[0].message.content:
             raise LLMClientError("模型返回了空内容。")

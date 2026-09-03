@@ -190,12 +190,15 @@ def run_benchmark(
     mode: str = "retrieval",
     client: Any | None = None,
     model: str | None = None,
+    retrieval_strategy: str = "hybrid",
 ) -> dict:
     """Run isolated fault-injection experiments and return raw, auditable data."""
     if mode not in {"retrieval", "analysis", "full"}:
         raise ValueError("mode 必须是 retrieval、analysis 或 full。")
     if mode != "retrieval" and (client is None or not model):
         raise ValueError("analysis/full 模式必须提供模型客户端和 model。")
+    if retrieval_strategy not in {"legacy", "hybrid"}:
+        raise ValueError("retrieval_strategy 必须是 legacy 或 hybrid。")
 
     baseline = baseline.resolve()
     baseline_test = run_tests(baseline)
@@ -210,8 +213,13 @@ def run_benchmark(
             source_chars = _source_chars(case_root)
 
             started = time.perf_counter()
-            local_result = MockAgent().run(case.issue, case_root)
-            local_result.test_result = run_tests(case_root)
+            test_result = run_tests(case_root)
+            local_result = MockAgent().run(
+                case.issue,
+                case_root,
+                test_result=test_result,
+                retrieval_strategy=retrieval_strategy,
+            )
             local_result.report = build_local_diagnostic_report(local_result)
             analysis_result = local_result
             analysis_error: str | None = None
@@ -237,9 +245,9 @@ def run_benchmark(
                 and test_result.return_code not in {None, 5}
             )
 
-            structured_valid: bool | None = None
-            status_correct: bool | None = None
-            keyword_hit: bool | None = None
+            structured_valid: bool | None = False if mode != "retrieval" else None
+            status_correct: bool | None = False if mode != "retrieval" else None
+            keyword_hit: bool | None = False if mode != "retrieval" else None
             context_ratio: float | None = None
             if mode != "retrieval" and analysis_error is None:
                 structured_valid = analysis_result.report_source == "model"
@@ -315,6 +323,7 @@ def run_benchmark(
             "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             "mode": mode,
             "model": model if mode != "retrieval" else None,
+            "retrieval_strategy": retrieval_strategy,
             "python": platform.python_version(),
             "baseline": baseline.name,
             "baseline_sha256": baseline_fingerprint(baseline),
@@ -432,6 +441,7 @@ def _markdown_report(run: dict) -> str:
         f"- Created: {metadata['created_at']}",
         f"- Mode: `{metadata['mode']}`",
         f"- Model: `{metadata['model'] or 'N/A'}`",
+        f"- Retrieval: `{metadata.get('retrieval_strategy', 'legacy')}`",
         f"- Cases: {metadata['case_count']}",
         f"- Baseline SHA-256: `{metadata['baseline_sha256']}`",
         "",

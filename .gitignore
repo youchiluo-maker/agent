@@ -2,7 +2,12 @@
 __pycache__/
 .pytest_cache/
 .env
+.repopilot/
 benchmark_results/benchmark-*
+benchmark_results/ablation/
+benchmark_results/final/
+benchmark_results/model_*repopilot/
+benchmark_results/model_*repopilot_v2/
 .streamlit/secrets.toml
 .idea/
 *.pyc

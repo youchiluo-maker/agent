@@ -23,6 +23,12 @@ def main() -> None:
     parser.add_argument("--cases", type=Path, default=Path("benchmarks/cases.json"))
     parser.add_argument("--output-dir", type=Path, default=Path("benchmark_results"))
     parser.add_argument("--model", default=None)
+    parser.add_argument(
+        "--retrieval-strategy",
+        choices=("legacy", "hybrid"),
+        default="hybrid",
+        help="legacy runs the original lexical baseline; hybrid fuses BM25, calls and pytest evidence.",
+    )
     parser.add_argument("--max-cases", type=int, default=None)
     args = parser.parse_args()
 
@@ -45,6 +51,7 @@ def main() -> None:
         mode=args.mode,
         client=client,
         model=model,
+        retrieval_strategy=args.retrieval_strategy,
     )
     paths = save_report(result, args.output_dir)
     print(json.dumps(result["metrics"], ensure_ascii=False, indent=2))

@@ -4,6 +4,8 @@ import streamlit as st
 
 from swe_agent.config import load_settings
 from swe_agent.llm_client import DeepSeekClient, LLMClientError
+from swe_agent.runtime import AuditStore
+from swe_agent.service import RepoPilotService
 from swe_agent.orchestrator import (
     AgentResult,
     DeepSeekAgent,
@@ -14,8 +16,8 @@ from swe_agent.tools import apply_patch_plan, rollback_patch_plan, run_tests
 
 
 st.set_page_config(
-    page_title="SWE Agent 学习项目",
-    page_icon="🛠️",
+    page_title="RepoPilot",
+    page_icon=":material/troubleshoot:",
     layout="wide",
 )
 
@@ -63,6 +65,18 @@ def _render_report(result: AgentResult) -> None:
 
 
 def _render_result(result: AgentResult) -> None:
+    if result.run_id:
+        overview = st.container(border=True)
+        with overview:
+            left, middle, right = st.columns(3)
+            left.metric("运行 ID", result.run_id)
+            middle.metric("任务意图", result.intent)
+            right.metric("风险等级", result.risk)
+            st.caption(
+                f"检索策略：{result.retrieval_strategy} · "
+                f"证据通道：{', '.join(result.retrieval_channels) or '暂无'}"
+            )
+
     st.subheader("执行轨迹")
     for index, step in enumerate(result.steps, start=1):
         st.write(f"**{index}.** {step}")
@@ -100,6 +114,22 @@ def _render_result(result: AgentResult) -> None:
             width="stretch",
         )
 
+    if result.node_trace:
+        st.subheader("Harness 节点耗时")
+        st.dataframe(
+            [
+                {
+                    "节点": item["node"],
+                    "状态": item["status"],
+                    "耗时（秒）": round(item["duration_seconds"], 4),
+                    "说明": item.get("detail", ""),
+                }
+                for item in result.node_trace
+            ],
+            hide_index=True,
+            width="stretch",
+        )
+
     if result.test_result is not None:
         st.subheader("测试结果")
         if result.test_result.passed:
@@ -116,9 +146,47 @@ def _render_result(result: AgentResult) -> None:
     _render_report(result)
 
 
+def _render_feedback(result: AgentResult, store: AuditStore) -> None:
+    if not result.run_id:
+        return
+    st.subheader("诊断反馈")
+    with st.form(f"feedback-{result.run_id}", clear_on_submit=True):
+        helpful = st.segmented_control(
+            "这次诊断是否有帮助？",
+            options=["有帮助", "无帮助"],
+            default="有帮助",
+        )
+        failure_label = st.selectbox(
+            "主要问题",
+            ["无", "检索", "测试", "诊断", "补丁", "延迟", "其他"],
+            disabled=helpful == "有帮助",
+        )
+        comment = st.text_input("补充说明", placeholder="可选：正确文件、缺失证据或期望结果")
+        submitted = st.form_submit_button(
+            "提交反馈", icon=":material/rate_review:", width="stretch"
+        )
+    if submitted:
+        mapping = {
+            "无": "none",
+            "检索": "retrieval",
+            "测试": "test",
+            "诊断": "diagnosis",
+            "补丁": "patch",
+            "延迟": "latency",
+            "其他": "other",
+        }
+        store.add_feedback(
+            result.run_id,
+            helpful=helpful == "有帮助",
+            failure_type="none" if helpful == "有帮助" else mapping[failure_label],
+            comment=comment,
+        )
+        st.success("反馈已记录，可用于 Bad Case 归因和后续迭代。")
+
+
 def main() -> None:
-    st.title("软件工程 Agent")
-    st.caption("第 4 课：代码定位、测试验证和人工确认的自动编码流程。")
+    st.title("RepoPilot")
+    st.caption("证据驱动的代码检索、故障诊断、验证与受控修复。")
     settings = load_settings()
     st.session_state.setdefault("last_result", None)
     st.session_state.setdefault("last_issue", "")
@@ -128,6 +196,8 @@ def main() -> None:
     st.session_state.setdefault("model_error", "")
     st.session_state.setdefault("patch_message", "")
     st.session_state.setdefault("applied_patch", None)
+    if "audit_store" not in st.session_state:
+        st.session_state["audit_store"] = AuditStore()
 
     model_options = list(
         dict.fromkeys(
@@ -191,17 +261,19 @@ def main() -> None:
         st.session_state["patch_message"] = ""
         st.session_state["applied_patch"] = None
         try:
+            service = RepoPilotService(st.session_state["audit_store"])
             if mode in {"DeepSeek 分析", "DeepSeek 自动编码"}:
                 with st.spinner(
                     "Agent 正在搜索代码、运行测试并等待模型分析，请稍候……"
                 ):
-                    result = DeepSeekAgent(DeepSeekClient(settings)).run(
-                        issue=issue,
-                        repo_root=root,
+                    result = service.analyze(
+                        issue,
+                        root,
+                        client=DeepSeekClient(settings),
                         model=model,
                     )
             else:
-                result = MockAgent().run(issue=issue, repo_root=root)
+                result = service.analyze(issue, root, retrieval_strategy="hybrid")
         except LLMClientError as exc:
             result = MockAgent().run(issue=issue, repo_root=root)
             result.steps.append("运行 pytest，收集可复现的测试证据。")
@@ -303,6 +375,7 @@ def main() -> None:
                     st.error(f"补丁未回滚：{exc}")
 
     _render_result(result)
+    _render_feedback(result, st.session_state["audit_store"])
 
 
 if __name__ == "__main__":

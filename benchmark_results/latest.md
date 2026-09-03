@@ -2,9 +2,10 @@
 
 > Metrics are generated from labelled fault-injection cases. Each case runs in an isolated temporary copy of the clean baseline.
 
-- Created: 2026-08-31T10:50:07+08:00
+- Created: 2026-09-03T12:35:50+08:00
 - Mode: `retrieval`
 - Model: `N/A`
+- Retrieval: `hybrid`
 - Cases: 10
 - Baseline SHA-256: `a2606f314d6a0439851c23eda1828eddefb373677359b6eee259cf15c52441e3`
 
@@ -13,13 +14,13 @@
 | Metric | Result |
 |---|---:|
 | `case_count` | 10 |
-| `top1_file_localization_rate` | 70.0% |
+| `top1_file_localization_rate` | 100.0% |
 | `top3_file_localization_rate` | 100.0% |
 | `top1_symbol_localization_rate` | 50.0% |
-| `top3_symbol_localization_rate` | 90.0% |
+| `top3_symbol_localization_rate` | 100.0% |
 | `test_reproduction_rate` | 100.0% |
-| `mean_analysis_seconds` | 0.59 s |
-| `p95_analysis_seconds` | 0.63 s |
+| `mean_analysis_seconds` | 0.57 s |
+| `p95_analysis_seconds` | 0.60 s |
 | `error_rate` | 0.0% |
 
 ## Case Results
@@ -32,7 +33,7 @@
 | `payment_skips_reservation` | Yes | Yes | Yes | N/A | N/A | N/A |  |
 | `vip_discount_rate_halved` | Yes | Yes | Yes | N/A | N/A | N/A |  |
 | `free_shipping_condition_reversed` | Yes | Yes | Yes | N/A | N/A | N/A |  |
-| `order_total_ignores_discount` | Yes | No | Yes | N/A | N/A | N/A |  |
+| `order_total_ignores_discount` | Yes | Yes | Yes | N/A | N/A | N/A |  |
 | `successful_payment_rejected` | Yes | Yes | Yes | N/A | N/A | N/A |  |
 | `cancel_doubles_reservation` | Yes | Yes | Yes | N/A | N/A | N/A |  |
 | `inventory_commit_increases_stock` | Yes | Yes | Yes | N/A | N/A | N/A |  |

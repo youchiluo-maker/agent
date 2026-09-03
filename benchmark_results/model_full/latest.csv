@@ -1,0 +1,11 @@
+﻿case_id,top1_file_hit,top3_file_hit,file_rank,top1_symbol_hit,top3_symbol_hit,symbol_rank,test_reproduced,analysis_seconds,total_seconds,structured_report_valid,diagnosis_status_correct,root_cause_keyword_hit,context_ratio,patch_plan_valid,patch_touched_expected_file,patch_tests_passed,patch_seconds,error
+calculator_add_subtracts,True,True,1,False,True,2,True,14.11886709999817,14.674153600004502,True,True,True,0.0321112645088715,,,,,
+calculator_multiply_adds,True,True,1,True,True,1,True,14.73362119999365,15.292545999996946,True,True,True,0.0563992432377154,,,,,
+payment_releases_stock,True,True,1,True,True,1,True,36.33407259998785,36.95012369999313,True,True,True,0.20064476512127724,,,,,
+payment_skips_reservation,True,True,1,False,True,2,True,31.703676000004634,32.315877800007,True,True,True,0.2072565375364618,,,,,
+vip_discount_rate_halved,True,True,1,True,True,1,True,30.436665899993386,31.053431600012118,True,True,True,0.17472004908728334,,,,,
+free_shipping_condition_reversed,True,True,1,True,True,1,True,34.19716180000978,34.78826030000346,True,True,True,0.17359513217773687,,,,,
+order_total_ignores_discount,True,True,1,False,True,2,True,27.32690349999757,27.898634299999685,True,True,True,0.15179576383914867,,,,,
+successful_payment_rejected,True,True,1,False,True,2,True,103.12859580000804,103.75143430000753,True,True,True,0.20529733599222785,,,,,
+cancel_doubles_reservation,True,True,1,True,True,1,True,41.25887829999556,41.84555209999962,True,True,True,0.19460481275226077,,,,,
+inventory_commit_increases_stock,True,True,1,False,True,2,True,34.07032959999924,34.67019629999413,True,True,True,0.16745922176202893,,,,,

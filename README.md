@@ -1,25 +1,29 @@
-# Evidence-Driven SWE Agent
+# RepoPilot：证据驱动研发故障诊断 Agent
 
-一个面向 Python 代码仓库的证据驱动软件工程 Agent。它不会直接把大模型回答当作结论，而是先检索代码、提取 AST 调用关系并运行 pytest，再让 DeepSeek 基于这些证据输出结构化诊断；自动编码模式还支持补丁审查、受控应用、回归测试和失败回滚。
+RepoPilot 面向研发团队处理陌生 Python 仓库中的测试失败、Bug 和小型开发任务。它不会直接把大模型回答当作结论，而是先经过 `Intent → Rewrite → Retrieve → Diagnose → Verify` 的受控 Harness：融合词法、BM25、AST 调用图和 pytest 失败位置检索证据，再让 DeepSeek 基于证据输出结构化诊断；自动编码模式还支持补丁审查、受控应用、回归测试和失败回滚。
+
+项目定位不是聊天机器人，而是一个可观测、可评测、可降级的研发辅助 Agent 原型。Streamlit 和 FastAPI 共用 `RepoPilotService`，每次运行生成 `run_id`，记录节点耗时、检索通道、测试状态、模型降级和用户反馈。
 
 ## 已验证结果
 
-以下数据来自 10 个带标签的故障注入案例，并由评测脚本自动生成，不是人工填写：
+以下数据来自 10 个带标签的故障注入案例，并由评测脚本自动生成，不是人工填写。新旧检索使用同一基线、同一案例和同一测试命令：
 
 | 指标 | 结果 |
 |---|---:|
-| Top-1 文件定位率 | 70% |
-| Top-3 文件定位率 | 100% |
-| Top-1 函数定位率 | 50% |
-| Top-3 函数定位率 | 90% |
+| 旧方案 Top-1/Top-3 文件定位率 | 100% / 100% |
+| 混合方案 Top-1/Top-3 文件定位率 | 100% / 100% |
+| 旧方案 Top-1/Top-3 函数定位率 | 50% / 90% |
+| 混合方案 Top-1/Top-3 函数定位率 | 50% / 100% |
 | 测试复现率 | 100% |
-| 平均本地分析耗时 | 0.59 秒 |
-| P95 本地分析耗时 | 0.63 秒 |
+| 混合方案平均本地分析耗时 | 0.57 秒 |
+| 混合方案 P95 本地分析耗时 | 0.60 秒 |
 | 评测运行错误率 | 0% |
 
-[查看完整评测报告](benchmark_results/latest.md) · 当前项目测试：`22 passed`
+[查看本地检索评测报告](benchmark_results/latest.md) · 当前项目测试：`30 passed`
 
-这些结果只代表当前基线和本地检索评测集。模型诊断率、根因命中率和补丁通过率必须运行对应模型实验后才能引用。
+这些结果只代表当前基线和本地检索评测集；函数 Top-3 从 90% 提升到 100% 是在相同 10 个故障注入案例上的检索 A/B 结果。完整 10 条 DeepSeek-FLASH 诊断评测见 `benchmark_results/model_full/latest.md`；其中根因指标是自动标签近似，不替代人工语义评审。
+
+DeepSeek-FLASH 完整 10 条诊断评测：结构化报告成功率、诊断状态准确率、根因关键词命中率均为 100%，平均分析耗时 36.73 秒，P95 103.13 秒；模型延迟包含第三方网络和服务排队时间。
 
 ## 核心能力
 
@@ -33,21 +37,23 @@
 - 校验仓库边界、目标文件、旧文本唯一性和补丁时效性；
 - 应用补丁后自动回归测试，失败时支持安全回滚；
 - 通过故障注入评测定位率、复现率、延迟、结构化输出和补丁成功率。
+- 记录每次运行的 `run_id`、节点耗时、降级路径和用户反馈，支持 Bad Case 归因。
+- 提供 FastAPI `/healthz`、`/v1/analyze`、`/v1/runs` 和反馈接口，网页与 API 共用服务层。
 
 ## 工作流程
 
 ```mermaid
 flowchart LR
-    A[Bug 描述] --> B[文件检索与代码分块]
-    B --> C[AST 调用关系]
-    B --> D[pytest 测试证据]
-    C --> E[DeepSeek 结构化诊断]
-    D --> E
-    E --> F{人工确认补丁}
-    F -->|确认| G[安全校验并应用]
-    F -->|拒绝| H[保留代码不变]
-    G --> I[回归测试]
-    I -->|失败| J[回滚]
+    A[Bug 描述] --> B[Intent + Query Rewrite]
+    B --> C[词法/BM25/AST/pytest 混合检索]
+    C --> D[DeepSeek 结构化诊断]
+    D --> E[事实一致性 Verify]
+    E --> F[审计与用户反馈]
+    E --> G{人工确认补丁}
+    G -->|确认| H[安全校验并应用]
+    G -->|拒绝| I[保留代码不变]
+    H --> J[回归测试]
+    J -->|失败| K[回滚]
 ```
 
 ## 技术栈
@@ -59,6 +65,8 @@ flowchart LR
 - pytest
 - GitHub Actions
 - dataclasses / subprocess / difflib
+- BM25 / Reciprocal Rank Fusion (RRF)
+- SQLite audit store / FastAPI
 
 ## 项目结构
 
@@ -67,9 +75,13 @@ flowchart LR
 ├── .github/workflows/tests.yml # Push/PR 自动测试
 ├── app.py                    # Streamlit 页面和交互流程
 ├── streamlit_app.py          # Streamlit 启动入口
+├── api_app.py                # FastAPI 分析、运行记录和反馈接口
 ├── run_benchmark.py          # 评测命令行入口
 ├── swe_agent/
 │   ├── orchestrator.py       # Agent 编排、结构化诊断和补丁生成
+│   ├── retrieval.py          # Query Rewrite、BM25、RRF 和多路证据融合
+│   ├── runtime.py            # Harness 节点 Trace、审计库和用户反馈
+│   ├── service.py            # Streamlit/API 共用的应用服务层
 │   ├── tools.py              # 检索、分块、AST、pytest 和安全补丁工具
 │   ├── benchmark.py          # 故障注入、指标计算和报告导出
 │   ├── llm_client.py         # DeepSeek API 客户端
@@ -157,6 +169,15 @@ python -m pytest -q -p no:faulthandler -p no:cacheprovider `
 python run_benchmark.py --mode retrieval
 ```
 
+对比旧词法基线与混合检索：
+
+```powershell
+python run_benchmark.py --mode retrieval --retrieval-strategy legacy `
+  --output-dir benchmark_results/ablation/legacy
+python run_benchmark.py --mode retrieval --retrieval-strategy hybrid `
+  --output-dir benchmark_results/ablation/hybrid
+```
+
 ### 2. 模型诊断评测
 
 统计结构化输出成功率、问题状态判断、根因关键词命中率和代码上下文比例：
@@ -216,6 +237,20 @@ python run_benchmark.py `
 - 文件发生变化时拒绝应用过期补丁；
 - 自动编码必须经过人工确认；
 - 补丁失败可回滚，真实 API Key 不进入 Git。
+
+## 服务化运行
+
+```powershell
+python -m uvicorn api_app:app --host 127.0.0.1 --port 8000
+```
+
+- 健康检查：`GET /healthz`
+- 运行诊断：`POST /v1/analyze`
+- 查询记录：`GET /v1/runs`、`GET /v1/runs/{run_id}`
+- 提交反馈：`POST /v1/runs/{run_id}/feedback`
+- 反馈汇总：`GET /v1/feedback/summary`
+
+设置 `REPOPILOT_API_TOKEN` 后，业务接口需要请求头 `X-API-Key`；审计数据默认写入 `.repopilot/audit.db`。
 
 ## 当前限制
 

@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 
 from .llm_client import DeepSeekClient
+from .retrieval import hybrid_retrieve, legacy_retrieve, rewrite_query
+from .runtime import RunTrace
 from .tools import (
     PatchPlan,
     TestRun,
@@ -78,6 +80,13 @@ class AgentResult:
     call_references: list[dict] = field(default_factory=list)
     patch_plan: PatchPlan | None = None
     patch_error: str | None = None
+    run_id: str = ""
+    intent: str = "code_investigation"
+    risk: str = "normal"
+    retrieval_strategy: str = "hybrid"
+    retrieval_channels: list[str] = field(default_factory=list)
+    node_trace: list[dict] = field(default_factory=list)
+    fallback_used: bool = False
 
 
 @dataclass
@@ -187,34 +196,64 @@ class MockAgent:
     inspect state -> choose a tool -> observe the result -> summarize.
     """
 
-    def run(self, issue: str, repo_root: Path) -> AgentResult:
-        files = list_source_files(repo_root)
-        result = AgentResult()
+    def run(
+        self,
+        issue: str,
+        repo_root: Path,
+        *,
+        test_result: TestRun | None = None,
+        retrieval_strategy: str = "hybrid",
+        trace: RunTrace | None = None,
+    ) -> AgentResult:
+        if retrieval_strategy not in {"legacy", "hybrid"}:
+            raise ValueError("retrieval_strategy 必须是 legacy 或 hybrid。")
+        trace = trace or RunTrace()
+        profile = trace.execute("intent_rewrite", lambda: rewrite_query(issue, test_result.output if test_result else ""))
+        files = trace.execute("scan_repo", lambda: list_source_files(repo_root))
+        result = AgentResult(
+            run_id=trace.run_id,
+            intent=profile.intent,
+            risk=profile.risk,
+            retrieval_strategy=retrieval_strategy,
+            test_result=test_result,
+        )
         result.steps.append(f"收到任务：{issue.strip()}")
+        result.steps.append(f"识别意图：{profile.intent}；风险等级：{profile.risk}。")
         result.steps.append(f"扫描代码仓库，共发现 {len(files)} 个源文件。")
+        result.steps.append(f"查询改写得到 {len(profile.terms)} 个检索词和 {len(profile.rewrites)} 组查询。")
 
-        keywords = self._keywords(issue)
-        result.steps.append(f"提取搜索关键词：{', '.join(keywords) or '未提取到关键词'}")
-
-        for keyword in keywords:
-            matches = search_code(repo_root, keyword)
-            for match in matches:
-                if not any(item["path"] == match["path"] for item in result.matches):
-                    result.matches.append(match)
-
-        result.steps.append(f"完成代码搜索，找到 {len(result.matches)} 个候选文件。")
-        result.chunks = search_chunks(repo_root, " ".join(keywords), max_results=8)
-        result.steps.append(f"按代码块整理上下文，共找到 {len(result.chunks)} 个相关代码块。")
-        result.call_references = find_call_references(repo_root, keywords)
+        retrieve = legacy_retrieve if retrieval_strategy == "legacy" else hybrid_retrieve
+        retrieval = trace.execute(
+            f"{retrieval_strategy}_retrieval",
+            lambda: retrieve(
+                repo_root,
+                issue,
+                **({"test_output": test_result.output} if test_result and retrieval_strategy == "hybrid" else {}),
+            ),
+        )
+        result.matches = list(retrieval.matches)
+        result.chunks = list(retrieval.chunks)
+        result.call_references = list(retrieval.call_references)
+        result.retrieval_channels = list(retrieval.channels)
+        result.steps.append(
+            f"完成 {retrieval_strategy} 检索，融合通道：{', '.join(result.retrieval_channels)}。"
+        )
+        result.steps.append(f"得到 {len(result.matches)} 个候选文件和 {len(result.chunks)} 个代码块。")
         result.steps.append(f"提取调用关系，共找到 {len(result.call_references)} 个相关调用。")
         if result.matches:
             paths = ", ".join(item["path"] for item in result.matches[:3])
+            test_note = (
+                "已运行 pytest 并保留测试证据。"
+                if result.test_result is not None
+                else "尚未运行测试。"
+            )
             result.summary = (
-                f"建议先检查：{paths}。当前版本只负责定位代码，尚未执行测试或修改文件。"
+                f"建议先检查：{paths}。{test_note}当前未自动修改文件。"
             )
         else:
             result.summary = "没有找到明显匹配项。下一步会让模型结合代码结构进行更智能的定位。"
         result.report = build_local_diagnostic_report(result)
+        result.node_trace = [vars(node) for node in trace.nodes]
         return result
 
     @staticmethod
@@ -247,8 +286,16 @@ class DeepSeekAgent:
         self.client = client
 
     def run(self, issue: str, repo_root: Path, model: str) -> AgentResult:
-        result = MockAgent().run(issue=issue, repo_root=repo_root)
-        terms = MockAgent._keywords(issue)
+        trace = RunTrace()
+        test_result = trace.execute("pytest", lambda: run_tests(repo_root))
+        result = MockAgent().run(
+            issue=issue,
+            repo_root=repo_root,
+            test_result=test_result,
+            retrieval_strategy="hybrid",
+            trace=trace,
+        )
+        terms = list(rewrite_query(issue, test_result.output).terms)
         code_context: list[str] = []
         # Keep every retrieval result for the UI, while the model receives
         # compact excerpts from the three chunks covering the most concepts.
@@ -269,15 +316,15 @@ class DeepSeekAgent:
         ) or "没有提取到相关调用关系。"
         result.steps.append(f"调用模型：{model}")
         result.steps.append("将本地搜索结果和候选代码片段交给模型分析。")
-        result.steps.append("运行 pytest，收集可复现的测试证据。")
-        result.test_result = run_tests(repo_root)
+        result.steps.append("pytest 已完成，测试失败位置已参与混合检索排序。")
         test_evidence = (
             f"测试是否通过：{result.test_result.passed}\n"
             f"测试耗时：{result.test_result.duration_seconds:.2f} 秒\n"
             f"测试输出：\n{result.test_result.output[-8000:]}"
         )
-        raw_report = self.client.chat(
-            [
+        raw_report = trace.execute(
+            "diagnose",
+            lambda: self.client.chat([
                 {
                     "role": "system",
                     "content": (
@@ -305,8 +352,7 @@ class DeepSeekAgent:
                         f"\n\n测试证据：\n{test_evidence}"
                     ),
                 },
-            ],
-            model=model,
+            ], model=model),
         )
         try:
             result.report = parse_diagnostic_report(raw_report)
@@ -314,11 +360,24 @@ class DeepSeekAgent:
         except ValueError as exc:
             result.report = build_local_diagnostic_report(result, reason=str(exc))
             result.report_source = "local_fallback"
+            result.fallback_used = True
         if result.test_result.passed and result.report.status == "reproduced":
             result.report.status = "not_reproduced"
             result.report.uncertainties.append(
                 "模型判断与已通过的 pytest 结果矛盾，状态已按测试事实降级为未复现。"
             )
+        if (
+            not result.test_result.passed
+            and not result.test_result.timed_out
+            and result.report.status == "not_reproduced"
+        ):
+            result.report.status = "evidence_insufficient"
+            result.report.confidence = "low"
+            result.report.uncertainties.append(
+                "模型判断与失败的 pytest 证据不一致，已降级为证据不足。"
+            )
+        trace.execute("verify", lambda: True, detail="cross-check diagnostic status with pytest facts")
+        result.node_trace = [vars(node) for node in trace.nodes]
         result.summary = result.report.root_cause
         return result
 
